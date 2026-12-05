@@ -17,6 +17,8 @@ Calibration:
   is still useful for relative comparisons and A-weighted spectra shape.
 """
 
+import re
+from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +52,37 @@ def a_weighting_db(freqs):
     ra = num / den
     with np.errstate(divide="ignore"):
         return 20.0 * np.log10(ra) + 2.00
+
+
+
+def file_start_time(path):
+    """
+    Recording start time parsed from the file name.
+
+    '2MA14300_1_20261204_231453.wav' -> datetime(2026, 12, 4, 23, 14, 53),
+    i.e. a trailing _YYYYMMDD_HHMMSS stamp. If only a trailing HHMMSS is
+    found, today's date is assumed. Returns None if no stamp is found.
+    """
+    name = Path(path).stem
+    m = re.search(r"(\d{8})\D(\d{6})\D?$", name)
+    if m is not None:
+        try:
+            return datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+        except ValueError:
+            return None
+    m = re.search(r"(\d{6})$", name)
+    if m is not None:
+        try:
+            return datetime.combine(date.today(), datetime.strptime(m.group(1), "%H%M%S").time())
+        except ValueError:
+            return None
+    return None
+
+
+def seconds_to_datetimes(start, seconds):
+    """Map playback seconds onto absolute datetimes starting at `start`."""
+    ns = (np.asarray(seconds, dtype=np.float64) * 1e9).astype("int64")
+    return np.datetime64(start, "ns") + ns.astype("timedelta64[ns]")
 
 
 def _block_generator(path, block_s, channels="mixdown"):
@@ -207,18 +240,21 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     Saves `<stem>_result.png` next to the file (or in out_dir) and returns a
     summary dict. Never keeps the raw audio in memory.
     """
-    import matplotlib
-    if not show:
-        matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
 
     path = Path(path)
     info = sf.info(path)
+    start = file_start_time(path)
     t_spec, f_spec, sxx_db = overview_spectrogram(
         path, block_s=block_s, fmax=fmax
     )
     t_lvl, lvl = dba_series(path, window_s=window_s, sensitivity=sensitivity)
     leq = 10.0 * np.log10(np.mean(10.0 ** (lvl / 10.0))) if lvl.size else np.nan
+
+    if start is not None:
+        t_spec = seconds_to_datetimes(start, t_spec)
+        t_lvl = seconds_to_datetimes(start, t_lvl)
 
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=(12, 7), sharex=True,
@@ -231,7 +267,11 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     )
     fig.colorbar(im, ax=ax1, label="PSD [dB re FS²/Hz]")
     ax1.set_ylabel("Frequency [kHz]")
-    ax1.set_title(f"{path.name}  |  {info.duration:.1f} s, {info.samplerate} Hz, {info.channels} ch")
+    when = f"  |  start {start:%Y-%m-%d %H:%M:%S}" if start else ""
+    ax1.set_title(
+        f"{path.name}{when}  |  {info.duration:.1f} s, "
+        f"{info.samplerate} Hz, {info.channels} ch"
+    )
 
     ax2.plot(t_lvl, lvl, lw=0.8, color="tab:red")
     ax2.axhline(leq, ls="--", lw=1, color="k",
@@ -241,6 +281,12 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     ax2.legend(loc="upper right")
     ax2.grid(alpha=0.3)
 
+    for ax in (ax1, ax2):
+        if start is not None:
+            locator = AutoDateLocator()
+            ax.xaxis.set_major_locator(locator)
+            ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
+
     fig.suptitle(
         "dB(FS) units — set `sensitivity` (Pa/FS) for true dB SPL"
         if sensitivity == 1.0 else
@@ -249,12 +295,15 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     )
     fig.tight_layout()
 
-    out_dir = Path(out_dir) if out_dir else path.parent
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_png = out_dir / f"{path.stem}_result.png"
-    fig.savefig(out_png, dpi=120)
+    out_png = None
     if not show:
+        out_dir = Path(out_dir) if out_dir else path.parent
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_png = out_dir / f"{path.stem}_result.png"
+        fig.savefig(out_png, dpi=120)
         plt.close(fig)
+    else:
+        plt.show()
 
     return {
         "file": str(path),
@@ -263,7 +312,7 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
         "channels": info.channels,
         "leq_dba": round(float(leq), 1),
         "laf_max_db": round(float(lvl.max()), 1) if lvl.size else np.nan,
-        "plot": str(out_png),
+        "plot": str(out_png) if out_png else None,
     }
 
 
