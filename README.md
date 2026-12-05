@@ -8,8 +8,13 @@ read in fixed-size blocks, so multi-GB files never load fully into RAM.
 
 - `wav_analysis_workflow.ipynb` — Jupyter notebook: list the WAVs in a folder,
   render an interactive overview spectrogram per file, compute A-weighted SPL
-  (Leq,A per second, overall Leq,A and Lmax), and export PNGs + `summary.csv`.
+  (Leq,A per second, overall Leq,A and Lmax), play back the zoomed span
+  (time-cropped and bandpass-filtered to the shown frequency span), and export
+  PNGs + `summary.csv`.
 - `audio_analysis.py` — the analysis functions (also usable standalone).
+
+The spectrogram and SPL graphs share the same x-axis with equal widths: the
+colour legend takes its width from both plots evenly.
 
 ## Install
 

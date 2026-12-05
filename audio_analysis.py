@@ -257,15 +257,18 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
         t_lvl = seconds_to_datetimes(start, t_lvl)
 
     fig, (ax1, ax2) = plt.subplots(
-        2, 1, figsize=(12, 7), sharex=True,
+        2, 1, figsize=(9.8, 7), sharex=True,
         gridspec_kw={"height_ratios": [2, 1]},
+        layout="constrained",
     )
     vmax = sxx_db.max()
     im = ax1.pcolormesh(
         t_spec, f_spec / 1000.0, sxx_db, shading="auto",
         cmap="viridis", vmin=vmax - 80.0, vmax=vmax, rasterized=True,
     )
-    fig.colorbar(im, ax=ax1, label="PSD [dB re FS²/Hz]")
+    # Colorbar attached to BOTH axes: it takes its width from both plots
+    # equally, so the spectrogram and the SPL graph keep identical lengths.
+    fig.colorbar(im, ax=[ax1, ax2], label="PSD [dB re FS²/Hz]", pad=0.02)
     ax1.set_ylabel("Frequency [kHz]")
     when = f"  |  start {start:%Y-%m-%d %H:%M:%S}" if start else ""
     ax1.set_title(
@@ -293,8 +296,6 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
         f"Calibrated: {sensitivity:.3e} Pa/FS",
         y=0.995, fontsize=9,
     )
-    fig.tight_layout()
-
     out_png = None
     if not show:
         out_dir = Path(out_dir) if out_dir else path.parent
@@ -313,6 +314,7 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
         "leq_dba": round(float(leq), 1),
         "laf_max_db": round(float(lvl.max()), 1) if lvl.size else np.nan,
         "plot": str(out_png) if out_png else None,
+        "figure": fig if show else None,
     }
 
 
