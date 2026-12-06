@@ -14,7 +14,8 @@ read in fixed-size blocks, so multi-GB files never load fully into RAM.
 - `audio_analysis.py` — the analysis functions (also usable standalone).
 
 The spectrogram and SPL graphs share the same x-axis with equal widths: the
-colour legend takes its width from both plots evenly.
+colour legend sits beside the spectrogram only, and an invisible spacer of the
+same size is reserved beside the SPL graph.
 
 ## Install
 

@@ -242,6 +242,7 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     """
     import matplotlib.pyplot as plt
     from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
 
     path = Path(path)
     info = sf.info(path)
@@ -259,16 +260,24 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=(9.8, 7), sharex=True,
         gridspec_kw={"height_ratios": [2, 1]},
-        layout="constrained",
     )
+    fig.subplots_adjust(left=0.08, right=0.89, top=0.93, bottom=0.08, hspace=0.12)
+
+    # Colorbar only beside the spectrogram; an invisible spacer of the same
+    # size is reserved beside the SPL graph so both plots keep equal widths.
+    divider1 = make_axes_locatable(ax1)
+    cax = divider1.append_axes("right", size="4%", pad=0.15)
+    divider2 = make_axes_locatable(ax2)
+    spacer = divider2.append_axes("right", size="4%", pad=0.15)
+    spacer.axis("off")
+    spacer.set_visible(False)
+
     vmax = sxx_db.max()
     im = ax1.pcolormesh(
         t_spec, f_spec / 1000.0, sxx_db, shading="auto",
         cmap="viridis", vmin=vmax - 80.0, vmax=vmax, rasterized=True,
     )
-    # Colorbar attached to BOTH axes: it takes its width from both plots
-    # equally, so the spectrogram and the SPL graph keep identical lengths.
-    fig.colorbar(im, ax=[ax1, ax2], label="PSD [dB re FS²/Hz]", pad=0.02)
+    fig.colorbar(im, cax=cax, label="PSD [dB re FS²/Hz]")
     ax1.set_ylabel("Frequency [kHz]")
     when = f"  |  start {start:%Y-%m-%d %H:%M:%S}" if start else ""
     ax1.set_title(
@@ -284,18 +293,19 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     ax2.legend(loc="upper right")
     ax2.grid(alpha=0.3)
 
+    fig.suptitle(
+        "dB(FS) units \u2014 set `sensitivity` (Pa/FS) for true dB SPL"
+        if sensitivity == 1.0 else
+        f"Calibrated: sensitivity = {sensitivity:.3g} Pa/FS",
+        y=0.99, fontsize=9,
+    )
+
     for ax in (ax1, ax2):
         if start is not None:
             locator = AutoDateLocator()
             ax.xaxis.set_major_locator(locator)
             ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
 
-    fig.suptitle(
-        "dB(FS) units — set `sensitivity` (Pa/FS) for true dB SPL"
-        if sensitivity == 1.0 else
-        f"Calibrated: {sensitivity:.3e} Pa/FS",
-        y=0.995, fontsize=9,
-    )
     out_png = None
     if not show:
         out_dir = Path(out_dir) if out_dir else path.parent
