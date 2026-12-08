@@ -179,7 +179,9 @@ def dba_series(path, window_s=1.0, sensitivity=1.0):
     """
     A-weighted equivalent sound pressure level per time window.
 
-    Returns (times, levels_dba). Each value is Leq,A of one `window_s` window:
+    Returns (times, levels_dba). Each value is Leq,A of one `window_s` window
+    (e.g. window_s=0.125 gives a value every 125 ms, like "Fast" on a sound
+    level meter):
         level = 10*log10( sum(Pxx(f) * 10^(A(f)/10) * df) * sensitivity^2 ) - 20*log10(P_REF)
     with sensitivity = Pa per full-scale unit. Default sensitivity=1.0 gives
     dBFS instead of true dB SPL.
@@ -187,7 +189,9 @@ def dba_series(path, window_s=1.0, sensitivity=1.0):
     info = sf.info(path)
     fs = info.samplerate
     win = max(1, int(round(window_s * fs)))
-    nperseg = int(2 ** round(np.log2(min(win, fs))))
+    # largest power of two not exceeding the window, so each value
+    # integrates exactly window_s seconds
+    nperseg = int(2 ** np.floor(np.log2(min(win, fs))))
     window_samples = max(nperseg, win)
 
     from scipy.signal import welch
@@ -201,7 +205,9 @@ def dba_series(path, window_s=1.0, sensitivity=1.0):
     t_cursor = 0.0
     half_win = window_samples / 2
 
-    for block in _block_generator(path, max(window_s, 1.0)):
+    # Block size follows the window so windows shorter than 1 s give a
+    # correspondingly finer time resolution (one value per window).
+    for block in _block_generator(path, window_s):
         n = block.shape[0]
         if n < window_samples:
             block = np.pad(block, (0, window_samples - n))
