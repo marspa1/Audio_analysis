@@ -10,7 +10,11 @@ read in fixed-size blocks, so multi-GB files never load fully into RAM.
   render an interactive overview spectrogram per file, compute A-weighted SPL
   (Leq,A per second, overall Leq,A and Lmax), play back the zoomed span
   (time-cropped and bandpass-filtered to the shown frequency span), and export
-  PNGs + `summary.csv`.
+  PNGs + `summary.csv`. When `anywidget` is installed, playback runs in a
+  fully synced player: the mini SPL overview, the red span band and the red
+  position dot are drawn in the browser, driven by the audio element's own
+  clock, so the dot follows pause and seeking exactly and the kernel stays
+  free while audio plays.
 - `audio_analysis.py` — the analysis functions (also usable standalone).
 
 The spectrogram and SPL graphs share the same x-axis with equal widths: the
@@ -20,7 +24,7 @@ same size is reserved beside the SPL graph.
 ## Install
 
 ```bash
-pip install numpy scipy soundfile matplotlib ipympl
+pip install numpy scipy soundfile matplotlib ipympl anywidget
 ```
 
 ## Quick start
@@ -41,6 +45,9 @@ results = aa.analyze_folder("my_recordings/")
 
 `analyze_file(..., show=True)` renders an interactive figure (`ipympl`);
 `show=False` saves a PNG per file instead.
+
+Without `anywidget`, playback falls back to a plain audio widget without the
+overview.
 
 ## Calibration (true dB SPL)
 
