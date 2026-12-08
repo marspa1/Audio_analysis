@@ -55,6 +55,26 @@ def a_weighting_db(freqs):
 
 
 
+# --- Low-frequency compensation (measured system correction) -----------------
+# Correction in dB as a function of frequency, compensating a measurement
+# chain that under-reads low frequencies. Interpolated linearly in
+# log-frequency; the end values are held below 25 Hz and above 500 Hz.
+# Override by passing lf_comp=(freqs, corr_db) instead of lf_comp=True.
+LF_COMP_FREQS = np.array([25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200,
+                          250, 315, 400, 500], dtype=float)
+LF_COMP_DB = np.array([36.32, 33.47, 27.36, 22.08, 15.98, 12.60, 8.91,
+                       5.76, 3.66, 3.33, 3.93, 2.01, 2.39, 2.07])
+
+
+def lf_comp_gain_db(f, freqs=None, corr_db=None):
+    """Low-frequency correction in dB at frequency/frequencies `f` [Hz]."""
+    if freqs is None:
+        freqs, corr_db = LF_COMP_FREQS, LF_COMP_DB
+    return np.interp(np.log10(np.atleast_1d(np.asarray(f, dtype=float))),
+                     np.log10(np.asarray(freqs, dtype=float)),
+                     np.asarray(corr_db, dtype=float))
+
+
 def file_start_time(path):
     """
     Recording start time parsed from the file name.
@@ -175,7 +195,7 @@ def overview_spectrogram(
     return times, freq_grid, sxx_db
 
 
-def dba_series(path, window_s=1.0, sensitivity=1.0):
+def dba_series(path, window_s=1.0, sensitivity=1.0, lf_comp=False):
     """
     A-weighted equivalent sound pressure level per time window.
 
@@ -185,6 +205,9 @@ def dba_series(path, window_s=1.0, sensitivity=1.0):
         level = 10*log10( sum(Pxx(f) * 10^(A(f)/10) * df) * sensitivity^2 ) - 20*log10(P_REF)
     with sensitivity = Pa per full-scale unit. Default sensitivity=1.0 gives
     dBFS instead of true dB SPL.
+
+    lf_comp: False = off; True = apply the built-in LF_COMP table; or pass a
+    (freqs_hz, corr_db) pair to use a custom table.
     """
     info = sf.info(path)
     fs = info.samplerate
@@ -199,6 +222,21 @@ def dba_series(path, window_s=1.0, sensitivity=1.0):
     a_hz = np.linspace(0.0, fs / 2.0, int(fs) + 1)  # 1 Hz resolution
     a_lin_1hz = 10.0 ** (a_weighting_db(a_hz) / 10.0)
     a_lin_1hz[0] = 0.0  # kill DC
+
+    if lf_comp is True:
+        lf_f, lf_db = LF_COMP_FREQS, LF_COMP_DB
+    elif isinstance(lf_comp, (tuple, list)) and len(lf_comp) == 2:
+        lf_f = np.asarray(lf_comp[0], dtype=float)
+        lf_db = np.asarray(lf_comp[1], dtype=float)
+    else:
+        lf_f = None
+
+    # Welch frequency grid is deterministic; build per-bin weights once.
+    f_grid = np.fft.rfftfreq(nperseg, 1.0 / fs)
+    fmask = (f_grid > 0) & (f_grid <= fs / 2)
+    weight = np.interp(f_grid[fmask], a_hz, a_lin_1hz)
+    if lf_f is not None:
+        weight = weight * 10.0 ** (lf_comp_gain_db(f_grid[fmask], lf_f, lf_db) / 10.0)
 
     levels = []
     times = []
@@ -217,10 +255,8 @@ def dba_series(path, window_s=1.0, sensitivity=1.0):
             seg, fs=fs, window="hann", nperseg=nperseg,
             noverlap=nperseg // 2, nfft=nperseg, detrend="constant",
         )
-        fmask = (f > 0) & (f <= fs / 2)
-        a_lin = np.interp(f[fmask], a_hz, a_lin_1hz)
         df = fs / nperseg
-        band_power = np.sum(pxx[fmask] * a_lin) * df
+        band_power = np.sum(pxx[fmask] * weight) * df
         p_a = band_power * sensitivity ** 2
         level = 10.0 * np.log10(max(p_a, 1e-24)) - 20.0 * np.log10(P_REF)
         levels.append(level)
@@ -230,16 +266,17 @@ def dba_series(path, window_s=1.0, sensitivity=1.0):
     return np.asarray(times), np.asarray(levels)
 
 
-def leq_dba(path, sensitivity=1.0):
+def leq_dba(path, sensitivity=1.0, lf_comp=False):
     """Overall equivalent continuous A-weighted level of the whole file."""
-    t, lvl = dba_series(path, window_s=1.0, sensitivity=sensitivity)
+    t, lvl = dba_series(path, window_s=1.0, sensitivity=sensitivity,
+                        lf_comp=lf_comp)
     if lvl.size == 0:
         return np.nan
     return 10.0 * np.log10(np.mean(10.0 ** (lvl / 10.0)))
 
 
 def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
-                 sensitivity=1.0, fmax=None, show=False):
+                 sensitivity=1.0, fmax=None, show=False, lf_comp=False):
     """
     Full analysis of one WAV: overview spectrogram + dBA-vs-time graph.
 
@@ -256,7 +293,8 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     t_spec, f_spec, sxx_db = overview_spectrogram(
         path, block_s=block_s, fmax=fmax
     )
-    t_lvl, lvl = dba_series(path, window_s=window_s, sensitivity=sensitivity)
+    t_lvl, lvl = dba_series(path, window_s=window_s, sensitivity=sensitivity,
+                            lf_comp=lf_comp)
     leq = 10.0 * np.log10(np.mean(10.0 ** (lvl / 10.0))) if lvl.size else np.nan
 
     if start is not None:
@@ -299,12 +337,12 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
     ax2.legend(loc="upper right")
     ax2.grid(alpha=0.3)
 
-    fig.suptitle(
-        "dB(FS) units \u2014 set `sensitivity` (Pa/FS) for true dB SPL"
-        if sensitivity == 1.0 else
-        f"Calibrated: sensitivity = {sensitivity:.3g} Pa/FS",
-        y=0.99, fontsize=9,
-    )
+    title = ("dB(FS) units \u2014 set `sensitivity` (Pa/FS) for true dB SPL"
+             if sensitivity == 1.0 else
+             f"Calibrated: sensitivity = {sensitivity:.3g} Pa/FS")
+    if lf_comp:
+        title += " + LF compensation (25\u2013500 Hz table)"
+    fig.suptitle(title, y=0.99, fontsize=9)
 
     for ax in (ax1, ax2):
         if start is not None:
@@ -335,13 +373,14 @@ def analyze_file(path, out_dir=None, block_s=10.0, window_s=1.0,
 
 
 def analyze_folder(folder, out_dir=None, recursive=False, block_s=10.0,
-                   window_s=1.0, sensitivity=1.0, fmax=None, show=False):
+                   window_s=1.0, sensitivity=1.0, fmax=None, show=False,
+                   lf_comp=False):
     """Analyze every WAV in a folder; returns a list of summary dicts."""
     results = []
     for p in list_wav_files(folder, recursive=recursive):
         results.append(
             analyze_file(p, out_dir=out_dir, block_s=block_s,
                          window_s=window_s, sensitivity=sensitivity,
-                         fmax=fmax, show=show)
+                         fmax=fmax, show=show, lf_comp=lf_comp)
         )
     return results

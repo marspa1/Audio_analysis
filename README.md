@@ -64,3 +64,14 @@ sensitivity = 20e-6 * 10**(L/20) / r
 
 (20e-6 Pa is the reference sound pressure in air.) Pass that value as
 `sensitivity` and all outputs become calibrated dBA SPL.
+
+## Low-frequency compensation
+
+The measurement chain under-reads low frequencies. A correction table
+(`LF_COMP_FREQS` / `LF_COMP_DB` in `audio_analysis.py`, 25-500 Hz) is applied
+to the SPL calculations when `LF_COMP = True` in the notebook: each Welch
+frequency bin is weighted by `10^(corr(f)/10)` in addition to A-weighting.
+Corrections are interpolated linearly in log-frequency and held constant
+below 25 Hz (+36.32 dB) and above 500 Hz (+2.07 dB). A custom table can be
+passed as `lf_comp=(freqs, corr_db)`. The spectrogram display and the audio
+playback are not compensated - only the SPL series, Leq and Lmax are.
